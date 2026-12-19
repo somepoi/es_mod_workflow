@@ -561,7 +561,7 @@ def process_config():
     cfg["path_rewrite_rules"] = validate("path_rewrite_rules", validate_list(validate_tuple(
         validate_rewrite_rule_prefix, validate_rewrite_rule_glob, validate_rewrite_rule_prefix,
     )))
-    if len(cfg["old_virtual_root"].lstrip()) <= 2:
+    if not cfg["old_virtual_root"]:
         # Проверяем, чтобы правила были достаточно четкими. Иначе регулярное выражение для замены
         # путей может срабатывать на произвольных фрагментах кода.
         heuristic = re.compile(r"\w[/\\]\W*\w", re.U)
