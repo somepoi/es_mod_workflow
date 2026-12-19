@@ -133,7 +133,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('lint_report.txt') != '' }}
         run: |
           if [[ $(wc -c < lint_report.txt) -gt 900000 ]]; then
-            echo 'Полный отчёт Ren’Py доступен в артефакте renpy-lint.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Полный отчёт доступен в артефакте renpy-lint.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           {
