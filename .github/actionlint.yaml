@@ -1,0 +1,6 @@
+# actionlint 1.7.12 ещё не знает поля job для checkout вызываемого workflow.
+# https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context
+paths:
+  .github/workflows/{lint_es_mod,deploy_to_steam,download_tools}.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type .*check_run_id'

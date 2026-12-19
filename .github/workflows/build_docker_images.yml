@@ -1,13 +1,5 @@
 name: Build Docker Images
 
-# Сборка и публикация общих образов (ESTool converter + MEGAcmd uploader + GDrive uploader) в GHCR.
-# Триггерится в этом репозитории при изменении Dockerfile / ESTool / entrypoint.
-# Полученные образы используются workflow_call'ом build_mobile.yml для любого мода.
-#
-# Стратегия тегирования: единственный тег :latest, перезаписывается каждым билдом.
-# Старые манифесты становятся untagged и удаляются финальным шагом prune,
-# чтобы в GHCR всегда висел ровно один образ на каждый пакет.
-
 on:
   workflow_dispatch:
   push:
@@ -16,7 +8,8 @@ on:
     paths:
       - '*.Dockerfile'
       - 'ESTool/**'
-      - 'docker-entrypoint.sh'
+      - 'mobile.py'
+      - 'autoinit.py'
       - '.github/workflows/build_docker_images.yml'
 
 permissions:

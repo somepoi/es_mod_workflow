@@ -1,94 +1,72 @@
-# Локальный запуск converter/uploader для любого мода.
-# Использование:
-#   PROJECT_NAME=mymod docker-compose up converter
-#   PROJECT_NAME=mymod docker-compose --profile archive up
-#   PROJECT_NAME=mymod MEGA_USERNAME=... MEGA_PASSWORD=... docker-compose --profile upload-mega up
-#   PROJECT_NAME=mymod GDRIVE_SERVICE_ACCOUNT_FILE=./sa.json GDRIVE_FOLDER_ID=... docker-compose --profile upload-gdrive up
+x-converter: &converter
+  image: ghcr.io/${IMAGE_OWNER:-somepoi}/es_mod_workflow-estool-converter:${IMAGE_TAG:-latest}
+  environment:
+    PROJECT_NAME: ${PROJECT_NAME:?PROJECT_NAME env var is required}
+    INSTALL_AUTOINIT: ${INSTALL_AUTOINIT:-false}
+    DRIVE_KEY_NAME: ${GDRIVE_SERVICE_ACCOUNT_FILE:-}
 
 services:
   converter:
-    image: ghcr.io/${IMAGE_OWNER:-somepoi}/es_mod_workflow-estool-converter:${IMAGE_TAG:-latest}
-    container_name: ${PROJECT_NAME:?PROJECT_NAME env var is required}-converter
+    <<: *converter
     volumes:
       - .:/app/source:ro
       - ./output:/output
-    environment:
-      - PYTHONUNBUFFERED=1
-      - PROJECT_NAME=${PROJECT_NAME}
-    restart: "no"
+
+  archiver:
+    <<: *converter
+    depends_on:
+      converter:
+        condition: service_completed_successfully
+    volumes:
+      - ./output:/output
+    command: ["archive"]
+    profiles: [archive, upload-mega, upload-gdrive]
 
   upload-mega:
     image: ghcr.io/${IMAGE_OWNER:-somepoi}/es_mod_workflow-megacmd:${IMAGE_TAG:-latest}
-    container_name: ${PROJECT_NAME:?PROJECT_NAME env var is required}-upload-mega
     depends_on:
-      converter:
+      archiver:
         condition: service_completed_successfully
     volumes:
-      - ./output:/data
+      - ./output:/data:ro
     environment:
-      - PROJECT_NAME=${PROJECT_NAME}
-      - MEGA_USERNAME=${MEGA_USERNAME}
-      - MEGA_PASSWORD=${MEGA_PASSWORD}
-      - MEGA_FOLDER=${MEGA_FOLDER:-/}
-    command: >
-      sh -c '
-        set -e &&
-        mega-login "$$MEGA_USERNAME" "$$MEGA_PASSWORD" &&
-        cd /data &&
-        zip -r "$${PROJECT_NAME}.zip" "$${PROJECT_NAME}" &&
-        mega-put "$${PROJECT_NAME}.zip" "$$MEGA_FOLDER" &&
-        MEGA_URL=$$(mega-export -a "$$MEGA_FOLDER/$${PROJECT_NAME}.zip" | grep -o "https.*") &&
-        echo "Uploaded to MEGA: $$MEGA_URL" &&
-        mega-logout
-      '
-    restart: "no"
-    profiles:
-      - upload-mega
+      PROJECT_NAME: ${PROJECT_NAME}
+      MEGA_USERNAME: ${MEGA_USERNAME:-}
+      MEGA_PASSWORD: ${MEGA_PASSWORD:-}
+      MEGA_FOLDER: ${MEGA_FOLDER:-/}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        : "$${MEGA_USERNAME:?}" "$${MEGA_PASSWORD:?}"
+        mega-login "$$MEGA_USERNAME" "$$MEGA_PASSWORD"
+        trap 'mega-logout' EXIT
+        mega-put "/data/$${PROJECT_NAME}.zip" "$$MEGA_FOLDER"
+        mega-export -a "$${MEGA_FOLDER%/}/$${PROJECT_NAME}.zip"
+    profiles: [upload-mega]
 
   upload-gdrive:
     image: ghcr.io/${IMAGE_OWNER:-somepoi}/es_mod_workflow-gdrive:${IMAGE_TAG:-latest}
-    container_name: ${PROJECT_NAME:?PROJECT_NAME env var is required}-upload-gdrive
     depends_on:
-      converter:
+      archiver:
         condition: service_completed_successfully
     volumes:
-      - ./output:/data
-      - ${GDRIVE_SERVICE_ACCOUNT_FILE:?GDRIVE_SERVICE_ACCOUNT_FILE env var is required}:/config/sa.json:ro
+      - ./output:/data:ro
+      - type: bind
+        source: ${GDRIVE_SERVICE_ACCOUNT_FILE:-/dev/null}
+        target: /config/sa.json
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
-      - PROJECT_NAME=${PROJECT_NAME}
-      - RCLONE_CONFIG_GDRIVE_TYPE=drive
-      - RCLONE_CONFIG_GDRIVE_SCOPE=drive
-      - RCLONE_CONFIG_GDRIVE_SERVICE_ACCOUNT_FILE=/config/sa.json
-      - RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID=${GDRIVE_FOLDER_ID:?GDRIVE_FOLDER_ID env var is required}
-    entrypoint: ["/bin/sh", "-c"]
+      PROJECT_NAME: ${PROJECT_NAME}
+      RCLONE_CONFIG_GDRIVE_TYPE: drive
+      RCLONE_CONFIG_GDRIVE_SCOPE: drive
+      RCLONE_CONFIG_GDRIVE_SERVICE_ACCOUNT_FILE: /config/sa.json
+      RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID: ${GDRIVE_FOLDER_ID:-}
+    entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        set -e
-        cd /data
-        zip -r "$${PROJECT_NAME}.zip" "$${PROJECT_NAME}"
-        rclone copy "$${PROJECT_NAME}.zip" gdrive: --progress
-        echo "Uploaded to Google Drive folder: $${RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID}"
-    restart: "no"
-    profiles:
-      - upload-gdrive
-
-  archiver:
-    image: alpine:latest
-    container_name: ${PROJECT_NAME:?PROJECT_NAME env var is required}-archiver
-    depends_on:
-      converter:
-        condition: service_completed_successfully
-    volumes:
-      - ./output:/data
-    environment:
-      - PROJECT_NAME=${PROJECT_NAME}
-    command: >
-      sh -c '
-        apk add --no-cache zip &&
-        cd /data &&
-        zip -r "$${PROJECT_NAME}.zip" "$${PROJECT_NAME}" &&
-        echo "Archive created: /data/$${PROJECT_NAME}.zip"
-      '
-    restart: "no"
-    profiles:
-      - archive
+        : "$${RCLONE_CONFIG_GDRIVE_ROOT_FOLDER_ID:?GDRIVE_FOLDER_ID is required}"
+        test -s /config/sa.json || { echo "GDRIVE_SERVICE_ACCOUNT_FILE is required" >&2; exit 1; }
+        rclone copy "/data/$${PROJECT_NAME}.zip" gdrive: --progress
+    profiles: [upload-gdrive]

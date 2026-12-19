@@ -1,9 +1,49 @@
 # Reusable-workflow с набором линтеров и деплоем в мастерскую для модов на "Бесконечное лето"
+
+Примеры с `@main` рассчитаны на актуальную версию этого репозитория после публикации изменений. Для воспроизводимого запуска укажите SHA коммита с нужной версией workflow. Вспомогательные файлы для проверки и публикации берутся из той же ревизии через [контекст job в GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context). [Термины проекта](GLOSSARY.md).
+
+## Один мод для ПК и Android с autoinit
+
+Если мод уже наследует `autoinit_store.AutoInit`, менять вызов workflow не нужно. Если мод обходится без библиотеки, сборка ничего для неё не скачивает.
+
+| Где запускается мод | Как подключается autoinit |
+| --- | --- |
+| Basic Lint и компиляция | Workflow ставит библиотеку рядом с модом в чистую копию игры. |
+| Steam Workshop | В пакет попадает только мод. Один раз добавьте autoinit в обязательные предметы на странице мода и укажите ссылку в описании. Игроку нужна подписка на оба предмета. Workflow не меняет список зависимостей Steam. |
+| ПК без Steam | Скачайте [релиз autoinit](https://github.com/somepoi/autoinit/releases/latest) и положите из него `autoinit.rpy` и `LICENSE` в `game/autoinit/` рядом с `game/mymod/`. Демонстрационные сценарии и ресурсы копировать не нужно. |
+| Android | ZIP включает скрипт и лицензию. Для каждого мода конвертер переименовывает `autoinit_store` в отдельное пространство имён, чтобы разные версии библиотеки могли работать в одной игре. |
+
+Пример подключения в любом `.rpy` мода для `project_name: mymod`
+
+```renpy
+init python:
+    class AutoInit_mymod(autoinit_store.AutoInit):
+        modID = "mymod"
+        modPostfix = "mymod"
+
+init:
+    $ AutoInit_mymod()
+```
+
+Имя папки мода, `modID` и `project_name` должны совпадать. Используйте уникальные имя класса и `modPostfix`, чтобы несколько модов могли работать одновременно. В версии 1.0 библиотека создаёт класс на этапе `init -1500`. Если нужны ранние блоки, объявите подкласс на `-1499` и создайте экземпляр на `-1498`. При одинаковом приоритете порядок зависит от пути к файлу.
+
+По умолчанию сборка берёт последний релиз autoinit. Файл `.autoinit-version` в корне мода позволяет закрепить тег, например `1.0`, или явно запросить `latest`. Это применяется к проверке и мобильному ZIP. На ПК версию отдельно установленной библиотеки определяет игрок.
+
+Если мод содержит свою реализацию `autoinit_store.AutoInit`, сборка использует её. Мобильный конвертер переписывает прямые ссылки на store в `.rpy`. Если мод ищет store по строке, перейдите на прямую ссылку. Старые ZIP нужно пересобрать, чтобы применить изоляцию к ним. Кэш `autoinit_cache.json`, папка `output/` и файл `.autoinit-version` исключаются из пакетов.
+
+Для установленной Steam-версии «Бесконечного лета» проверен [Ren’Py SDK 7.4.11](https://www.renpy.org/release/7.4.11). Если в старом вызове workflow задано `sdk_version: "8.1.3"`, уберите эту строку или укажите версию движка вашей игры. Без исходников игра на 7.4.11 не смогла прочитать сценарии, собранные на 8.1.3.
+
+## Откуда берётся игра
+
+Basic Lint и сборка пакета Steam скачивают [ZIP с «Бесконечным летом»](https://drive.google.com/file/d/1MM3B6VRDXJDwQphj_sWuG8AthqIu8s-y/view) через `gdown`. В архиве ожидается папка `Everlasting Summer/game/`. SDK скачивается отдельно с renpy.org. GitHub Actions кэширует оба файла. `google_drive_id` выбирает архив, а `es_ver` сбрасывает его кэш при обновлении файла по тому же ID.
+
+`download_tools.yml` заполняет кэш без распаковки. Мобильный workflow использует образ ESTool из GHCR и файлы мода.
+
 ## Проверка орфографии, возможных ошибок в коде и поиск маркеров (workflow *lint_es_mod.yml*)
-Данный workflow - это переиспользуемая конфигурация GitHub-Actions, которая запускает серию проверок для модов на "Бесконечное лето". Workflow состоит из трех шагов:
-1. Подготовка окружения
-    * Скачивание и кэширование нужной версии Ren'Py SDK (по умолчанию указана версия 8.1.3)
-    * Загрузка и распаковка "чистой версии" "Бесконечного лета" из Google Drive. Версия архива (для кэширования) и ID объекта в Google Drive задаются через входные параметры.
+Данный workflow - это переиспользуемая конфигурация GitHub-Actions, которая запускает серию проверок для модов на "Бесконечное лето". Проверки можно включать независимо.
+1. Подготовка окружения для Basic Lint
+    * SDK и игра распаковываются во временную папку. Если `run_basic_lint: false`, остальные проверки обходятся без этих архивов.
+
 2. Запуск проверок (линтеров)
     * Marker Lint: проверяет мод на наличие маркеров (например **# TODO** и **# FIXME**), заданных через конфигурационный файл
 
@@ -13,6 +53,7 @@
 
     ![image](https://github.com/user-attachments/assets/9270b1d7-48f7-4af9-a444-68970aee937b)
 
+    * Code Lint: проверяет код из папки `folder`
     * Basic Lint: встроенный линтер из Ren'Py SDK для проверки проблем с кодом
 
     ![image](https://github.com/user-attachments/assets/cec5be52-1a64-47dc-9a12-c539d0397550)
@@ -35,10 +76,10 @@ on:
 
 jobs:
   lint:
-    uses: zImpact/es_mod_workflow/.github/workflows/lint_es_mod.yml@v2.0.7
+    uses: somepoi/es_mod_workflow/.github/workflows/lint_es_mod.yml@main
     with:
       project_name: "Название вашего мода"     # ОБЯЗАТЕЛЬНО: Название мода
-      sdk_version: "8.1.3"                     # Можно оставить значение по умолчанию
+      sdk_version: "7.4.11"                    # Можно оставить значение по умолчанию
       google_drive_id: "ВАШ_GOOGLE_DRIVE_ID"   # ID архива с игрой
       es_ver: "1"                              # Версия архива для кэширования
       grammar_check_files: "scenario/main.rpy" # Файлы или папка для text-lint
@@ -48,12 +89,13 @@ jobs:
       markers: "markers.yml"                   # Файл с маркерами для проверки
       run_marker_lint: true                    # Запустить проверку маркеров
       run_text_lint: true                      # Запустить текстовый линт
+      run_code_lint: true                      # Запустить проверку кода
       run_basic_lint: true                     # Запустить базовую проверку через Ren’Py линтер
 ```
 
 2. Настройка параметров
 * `project_name`: название мода, будет использоваться для формирования пути, куда копируются файлы репозитория для проверки. Например, если мод лежит по пути `Everlasting Summer/game/MyMod`, то в качестве значения параметра `project_name` нужно указать `MyMod`
-* `sdk_version`: версия Ren`Py SDK. По умолчанию указано значение "8.1.3"
+* `sdk_version` задаёт версию Ren’Py SDK. По умолчанию используется 7.4.11.
 * `google_drive_id`: ID архива с игрой на Google Drive. Можно использовать "1MM3B6VRDXJDwQphj_sWuG8AthqIu8s-y" либо указать свой
 * `es_ver`: версия игры, используется для кэширования
 * `grammar_check_files`: список файлов для проверки в шаге `Text Lint`. Возможные варианты:
@@ -92,28 +134,36 @@ markers:
   - "# TODO"
   - "# FIXME"
 ```
-* `run_marker_lint:`: нужно ли запускать поиск макеров (по умолчанию true)
+* `run_code_lint`: запускать ли проверку кода (по умолчанию true)
+* `run_marker_lint`: нужно ли запускать поиск маркеров (по умолчанию true)
 * `run_text_lint`: нужно ли запускать линтер текста (по умолчанию true)
 * `run_basic_lint`: нужно ли запускать линтер кода (по умолчанию true)  
 
 ## Деплой мода в Steam Workshop (workflow *deploy_to_steam.yml*)
-Данный workflow предоставляет возможность публиковать или обновлять предмет в мастерской Steam напрямую из GitHub-репозитория.
+Каждая публикация для «Бесконечного лета» использует [правила ES_Content_Uploader 2.2.0](#es_content_uploader). Всё выполняется в GitHub Actions на стандартных машинах `ubuntu-latest`. Устанавливать Steam на свой компьютер для деплоя не требуется.
 
 ## Добавление workflow *deploy_to_steam.yml* к себе в репозиторий
-1. Создание секретов
+1. Выберите способ публикации
 
-В настройках репозитория - `Settings -> Secrets and variables -> Actions -> Repository secrets` необходимо добавить следующие секреты:
-* `STEAM_USERNAME`: логин аккаунта, с которого будет публиковаться предмет
-* `STEAM_PASSWORD`: пароль от аккаунта
-* `STEAM_SHARED_SECRET`: shared_secret от аккаунта, получить можно, например, используя *Steam Desktop Authenticator*
+| Как запускать | Что передать в workflow | Что делает автор |
+|---|---|---|
+| Только сборка на GitHub | `publish: false`, без блока `secrets` | Скачивает артефакт и публикует его у себя |
+| Публикация из Actions | `STEAM_USERNAME` и `STEAM_PASSWORD` | Подтверждает входы в приложении Steam |
+| Автоматический вход | Те же два секрета и `STEAM_SHARED_SECRET` | Запускает workflow без подтверждений на телефоне |
+
+**Для основного аккаунта безопаснее оставить данные Steam на своём компьютере.** Укажите `publish: false` в разделе `with` вызова workflow и уберите блок `secrets`. Задача публикации будет пропущена. В разделе **Actions → запуск → Artifacts** скачайте и распакуйте `escu-…`. Внутри лежат папка `build/<project_name>/`, превью и `item.json`. Для ручной публикации через штатный ES_Content_Uploader выберите папку `build/` с папкой мода внутри, а превью укажите отдельно. Проверьте ID существующего предмета и теги в редакторе. Загрузчик сам формирует историю при отправке.
+
+Для публикации из Actions откройте **Settings → Secrets and variables → Actions → Repository secrets** и добавьте `STEAM_USERNAME` (логин владельца предмета) и `STEAM_PASSWORD` (пароль). При запуске откройте задачу `publish-escu` и [мобильное приложение Steam](https://help.steampowered.com/en/faqs/view/7EFD-3CAE-64D3-1C31). SteamKit2 и SteamCMD входят отдельно, поэтому возможны два последовательных запроса. Подтверждайте только ожидаемые входы, сверив устройство и место входа. На вход SteamKit2 отведено две минуты. Ввод кодов из почты и одноразовых кодов через параметры Actions не поддерживается.
+
+Подтверждение на телефоне разрешает вход в аккаунт. У сессии нет ограничения на один мод. Исполняемый на GitHub код получает пароль. Не передавайте `STEAM_SHARED_SECRET` для основного аккаунта. Этот секрет позволяет генерировать коды Steam Guard. Если он уже настроен, удалите его из блока `secrets` и используйте явный список секретов вместо `secrets: inherit`. Для публикации закрепите [проверенный SHA коммита](https://docs.github.com/en/actions/reference/security/secure-use) вместо `@main` и ограничьте доступ к изменениям workflow.
 
 2. Создание конфига деплоя
 
 В любом удобном месте внутри репозитория необходимо создать файл формата `.yml` со следующим содержимым:
 ```yaml
 appid: "331470"                    # ID игры в Steam - для "Бесконечного лета" это 331470
-publishedfileid: "null"            # ID мода - null или ID опубликованного предмета      
-visibility: "2"                    # Видимость - 0: публичный, 1: для друзей, 2: для себя               
+publishedfileid: "null"            # ID мода - null или ID опубликованного предмета
+visibility: "2"                    # Видимость - 0: публичный, 1: для друзей, 2: для себя
 title: "Мой мод!"                  # Название предмета
 changenote: "Добавили новый текст" # Описание изменений
 previewfile: "deploy/avatar.png"   # Аватар предмета
@@ -152,18 +202,18 @@ exclusions:                        # Файлы, которые НЕ БУДУТ 
 3. Настройка параметров
 * `appid`: ID игры в Steam, предмет для которой будет загружен. Для "Бесконечного лета" нужно установить **331470**
 * `publishedfileid`: ID предмета в мастерской. При первой загрузке нужно указать значение `null` для создания нового предмета. При обновлении мода, значение поля нужно поменять на ID созданного предмета, например `3418334944`
-* `visibility`: видимость предмета в мастерской. 
+* `visibility`: видимость предмета в мастерской.
   * **0**: для всех
   * **1**: только друзьям
   * **2**: для себя
 * `title`: название предмета в мастерской
-* `changenote`: описание обновления
-* `previewfile`: изображение предмета
+* `changenote`: запасное описание обновления. В первую очередь берётся первый блок `CHANGELOG.md` с числовым заголовком вида `## 1.2.0`, включая заголовок. Если подходящей записи нет, используется `changenote`, а при отсутствии обоих источников описание остаётся пустым.
+* `previewfile` задаёт путь к изображению предмета размером до 1 МиБ. Если путь пропущен, скрипт ищет в корне репозитория `preview.jpg`, `preview.jpeg`, `preview.png`, `preview.webp` или `preview.gif` в этом порядке. Превью можно добавить в `exclusions`, чтобы его копия не попала в папку мода.
 * `project_name`: название мода, будет использоваться для формирования пути, куда копируются файлы репозитория для проверки. Например, если мод лежит по пути `Everlasting Summer/game/MyMod`, то в качестве значения параметра `project_name` нужно указать `MyMod`
-* `without_sources`: аналог чекбокса «Загрузить без исходников» из встроенного загрузчика ЕЛ. При `true` из загрузки исключаются все `*.rpy` файлы — в мастерскую уезжают только скомпилированные `*.rpyc`. По умолчанию `false`
-* `heroes` / `genres` / `mod_type` / `tags`: списки тегов, которые проставляются предмету в Steam Workshop. Соответствуют категориям «Герои», «Жанры», «Тип мода» из встроенного редактора тегов ЕЛ; `tags` — для произвольных дополнительных тегов. Все четыре списка опциональны и в итоговом `workshop.vdf` объединяются (с удалением дубликатов) в один блок `tags`.
+* `without_sources: true` исключает из пакета сценарии `*.rpy`. Если для какого-либо сценария после применения исключений нет парного `*.rpyc`, сборка остановится. По умолчанию исходники сохраняются.
+* `heroes`, `genres`, `mod_type` и `tags` задают полный набор тегов предмета. Скрипт объединяет списки и убирает дубликаты. Если при обновлении пропустить все четыре ключа, сохраняются текущие теги. Чтобы снять все обычные теги, оставьте только `tags: []`.
 
-  В YAML можно писать русские названия — как в редакторе тегов («Лена», «Фантастика», «С выборами» и т.д.), скрипт сам переведёт их в формат, который Steam хранит у себя (`Lena`, `Sci-fi`, `Variative`). Неизвестные значения отдаются в Workshop как есть — это позволяет указывать любые свои теги по-английски.
+  Русские названия тегов из редактора конвертируются в формат Steam. Например, «Лена» становится `Lena`. Неизвестные теги передаются как есть.
 
   Полный список поддерживаемых значений (как в редакторе тегов / как уходит в Steam):
 
@@ -173,8 +223,11 @@ exclusions:                        # Файлы, которые НЕ БУДУТ 
 
   **Тип мода:** `Линейный` → `Linear`, `С выборами` → `Variative`, `Технический` → `Technical`.
 
-  Английские названия и их соответствие категориям сверены с бинарём `ES_Content_Uploader.exe` (Steam Workshop tag-enum'ы), который зашивает в `.tagsHistory` именно такие строки.
-* `exclusions`: список файлов, которые не будут загружены в мастерскую
+  Порядок тегов и их позиции в битовых масках сверены с `TagDialog` из поставляемой с игрой Linux-версии ES_Content_Uploader 2.2.0. Запятые и переводы строк внутри тегов недопустимы.
+* `previous_tags` пригодится для локальной проверки приватного предмета без входа в Steam, например `previous_tags: ["Лена", "Драма"]`. При реальной публикации используется состояние предмета в Steam.
+* `exclusions`: список правил исключения rsync. Каждый элемент передаётся отдельно, в том числе пути с пробелами. Папки `.git`, `game_files` и `build` в корне исключаются автоматически.
+
+Для ЕЛ в корне пакета рядом с папкой `<project_name>/` создаётся файл `.tagsHistory`. Старая копия из корня репозитория исключается. Готовые `.rpyc` без исходников сохраняются благодаря [параметру компиляции Ren’Py](https://www.renpy.org/doc/html/cli.html#compile). Превью и README читаются из репозитория мода, даже если они исключены из пакета.
 
 4. Создание файла вызова workflow
 
@@ -184,24 +237,28 @@ name: Deploy to Steam Workshop
 
 on:
   workflow_dispatch:
-  release:
-    types: [published]
 
 jobs:
   deploy:
-    uses: zImpact/es_mod_workflow/.github/workflows/deploy_to_steam.yml@v2.0.7
+    uses: somepoi/es_mod_workflow/.github/workflows/deploy_to_steam.yml@main
     with:
       steam_config_path: "deploy/config.yml"
       lint_workflow_file: "lint.yml"
       branch: "main"
-      check_lint_status: false
+      check_lint_status: true
+      lint_scope: "revision"
     secrets:
       STEAM_USERNAME: "${{ secrets.STEAM_USERNAME }}"
       STEAM_PASSWORD: "${{ secrets.STEAM_PASSWORD }}"
-      STEAM_SHARED_SECRET: "${{ secrets.STEAM_SHARED_SECRET }}"
 ```
 
-5. Деплой
+5. Проверка перед публикацией
+
+* При `check_lint_status: true` (по умолчанию) токену нужны права `actions: read` и `contents: read`. Укажите в `lint_workflow_file` имя файла в репозитории мода, например `lint.yml`.
+* По умолчанию `lint_scope: revision` ищет запуск в ветке `branch` для коммита, который публикуется. В нём должна быть ровно одна успешно завершившаяся задача `basic-lint`. Поддерживаются составные имена, например `lint / basic-lint`. Если проверка ещё идёт, запустите деплой после её завершения.
+* Для прежнего поведения используйте `lint_scope: branch`. Тогда учитывается последний запуск ветки, даже если у релиза другой коммит. Если Basic Lint не используется, укажите `check_lint_status: false`.
+
+6. Деплой
 
 Для деплоя необходимо перейти в раздел `Actions` репозитория, слева будет список workflow. Необходимо выбрать то название, которое было указано в `.yml` файле
 
@@ -212,14 +269,57 @@ jobs:
 ![image](https://github.com/user-attachments/assets/acb12306-9e40-4c12-b5a9-b045a7062116)
 
 
+### ES_Content_Uploader
+
+Совместимость с ESCU включена при каждой отправке. Если вы перешли с версии, где был параметр `publisher`, удалите его из `with`. У аккаунта должен быть доступ к игре и право изменять предмет. Для входа из Actions требуется мобильный Steam Guard.
+
+GitHub выделяет две временные машины. Одна компилирует мод без секретов Steam. Вторая получает готовый пакет и публикует его. Вход в Steam выполняется только на шаге публикации. Используйте доверенные ветки и закрепите проверенную ревизию вызываемого workflow. Артефакт с папкой мода, превью и описанием доступен читателям репозитория в течение суток. Учитывайте это и для приватных предметов, особенно при `without_sources: false`.
+
+**Как проходит публикация**
+
+1. [SteamKit2](https://github.com/SteamRE/SteamKit) входит в Steam и при обновлении читает теги и служебные поля предмета. По ним скрипт формирует `.tagsHistory` в корне пакета рядом с `<project_name>/`. Файл содержит две строки UTF-8 с разделителем CRLF без перевода строки в конце. При смене тегов в описание изменений добавляется блок BBCode с прежним и новым наборами на английском.
+2. [SteamCMD](https://partner.steamgames.com/doc/features/workshop/implementation?language=english#SteamCmd) отправляет файлы, превью, основной текст и описание изменений. Новый предмет сначала создаётся приватным. Сохраните напечатанный `publishedfileid` в конфиге до повторного запуска, в том числе при ошибке на следующих шагах. Повтор с `null` может создать дубликат.
+3. Через [запрос обновления предмета Steam](https://github.com/SteamDatabase/Protobufs/blob/master/steam/steammessages_clientserver_ucm.proto) обновляются обычные теги и семь полей ESCU. Предыдущий выбор хранится в `PrevCharactersTags`, `PrevGenresTags`, `PrevModTypesTags`, `PrevLikesDislikesTags` и `PrevModerationTags`. Если теги не менялись, сохраняется прежний выбор из масок. Также обновляются время в секундах Unix (`LastTagsTimestampUpdated`) и язык (`SingleLanguage`). Если единый язык не задан, поле `SingleLanguage` удаляется. Переводы обновляются отдельно.
+4. Workflow повторно читает теги и семь полей из Steam. Если они не совпали с ожидаемыми, задача завершается ошибкой. Для нового предмета только после этой проверки устанавливается запрошенная видимость. У существующего предмета файлы к этому моменту уже могут измениться. Автоматического отката нет. Проверьте предмет и при необходимости примите [соглашение Мастерской](https://steamcommunity.com/sharedfiles/workshoplegalagreement).
+
+**Языки в конфиге мода**
+
+Для одноязычного предмета добавьте в `deploy/config.yml` строку `single_language: russian`. Основной текст из `title` и README будет отправлен как базовый (`english`) и для выбранного языка. При обновлении без языковых параметров сохраняется значение `SingleLanguage` из Steam. Чтобы сбросить его, укажите `single_language: ""`.
+
+Для нескольких языков задайте `localizations` вместо `single_language`. Основной текст берётся из `title` и README. Каждый перевод отправляется отдельным обновлением после основной загрузки. Описание перевода пишите сразу в BBCode.
+
+```yaml
+localizations:
+  russian:
+    title: "Мой мод"
+    description: "[b]Летняя история[/b]"
+```
+
+**Проверка без публикации**
+
+Из корня репозитория мода запустите команды ниже. Понадобятся уже скомпилированная папка мода, `rsync`, `yq` от mikefarah (v4), Python с `md2steam` и .NET SDK 10. Для существующего предмета `--dry-run` анонимно читает теги и служебные поля через SteamKit2. При заданном `previous_tags` проверка работает без входа в Steam, используя только указанные теги. Для нового мода подключение к Steam тоже не требуется.
+
+```bash
+tools=/path/to/es_mod_workflow
+bundle=$(mktemp -d)
+STEAM_CONFIG_PATH=deploy/config.yml python3 "$tools/workshop.py" \
+  --source "/path/to/Everlasting Summer/game/MyMod" --output "$bundle"
+dotnet build "$tools/steam/Workshop.csproj" -c Release -o "$bundle/publisher"
+bash "$tools/deploy_to_steam.sh" "$bundle" "$bundle/publisher/Workshop.dll" --dry-run
+cat "$bundle/build/.tagsHistory"
+```
+
+В `submit.json` можно проверить теги, служебные поля и описание обновления. Для проверки готового артефакта укажите в `bundle` путь к распакованному каталогу с `item.json` и начните с команды `dotnet build`. Запуск `deploy_to_steam.sh` без `--dry-run` выполняет реальную публикацию и требует SteamCMD, `STEAM_USERNAME` и `STEAM_PASSWORD`. Без `STEAM_SHARED_SECRET` вход подтверждается на телефоне.
+
 ## Сборка мобильного порта (workflow *build_mobile.yml*)
-Данный workflow прогоняет мод через [ESTool](ESTool/estool-1.001.py) — конвертирует мод в мобильную версию (транслитерация имён, сжатие картинок, ресайз координат и т.д.), архивирует результат в `<project_name>.zip` и опционально заливает архив на MEGA.
+Workflow конвертирует мод через [ESTool](ESTool/estool-1.001.py) и сохраняет `<project_name>.zip` как артефакт. Архив можно загрузить на MEGA и Google Drive.
 
-Workflow использует два общих Docker-образа, которые собираются в этом репозитории и публикуются в GitHub Container Registry:
-* `ghcr.io/<owner>/es_mod_workflow-estool-converter` — Ubuntu 22.04 + Python + Pillow + ESTool
-* `ghcr.io/<owner>/es_mod_workflow-megacmd` — Ubuntu 22.04 + MEGAcmd CLI
+Workflow использует три общих Docker-образа, которые собираются в этом репозитории и публикуются в GitHub Container Registry:
+* `ghcr.io/<owner>/es_mod_workflow-estool-converter` (ESTool)
+* `ghcr.io/<owner>/es_mod_workflow-megacmd` (MEGAcmd)
+* `ghcr.io/<owner>/es_mod_workflow-gdrive` (rclone)
 
-Образы билдятся автоматически workflow'ом *build_docker_images.yml* при изменении `*.Dockerfile`, `ESTool/**` или `docker-entrypoint.sh` в этом репозитории. Все моды используют одни и те же образы — конкретный мод выбирается параметром `project_name`.
+Workflow *build_docker_images.yml* автоматически собирает образы при изменении `*.Dockerfile`, `ESTool/**`, `mobile.py` или `autoinit.py` в основной ветке. Все моды используют одни и те же образы. Конкретный мод выбирается параметром `project_name`.
 
 ### Добавление workflow *build_mobile.yml* к себе в репозиторий
 1. (Опционально) Создание секретов для MEGA
@@ -228,6 +328,8 @@ Workflow использует два общих Docker-образа, котор�
 * `MEGA_USERNAME`: логин аккаунта MEGA
 * `MEGA_PASSWORD`: пароль
 * `MEGA_FOLDER`: путь к папке на MEGA, в которую загружать архив (например `/mods/pioneriada`)
+
+Для загрузки на Google Drive добавьте `GDRIVE_SERVICE_ACCOUNT_JSON` (JSON ключа сервисного аккаунта, закодированный в base64) и `GDRIVE_FOLDER_ID` (ID папки с правами записи). Сам файл ключа храните вне каталога мода.
 
 2. Создание файла вызова workflow
 
@@ -248,26 +350,31 @@ on:
 
 jobs:
   build:
-    uses: somepoi/es_mod_workflow/.github/workflows/build_mobile.yml@v3.0.3
+    uses: somepoi/es_mod_workflow/.github/workflows/build_mobile.yml@main
     with:
       project_name: "pioneriada"                                          # ОБЯЗАТЕЛЬНО: название мода
       upload_to_mega: ${{ github.event_name == 'release' || inputs.upload_to_mega }}     # Загружать ли на MEGA
+      upload_to_gdrive: false
       image_owner: "somepoi"                           # GHCR-неймспейс с образами (по умолчанию somepoi)
       image_tag: "latest"                              # Тег образов
     secrets:
       MEGA_USERNAME: ${{ secrets.MEGA_USERNAME }}
       MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
       MEGA_FOLDER:   ${{ secrets.MEGA_FOLDER }}
+      GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+      GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
 ```
 
 3. Параметры workflow
 
 | Параметр | Тип | Обязательный | Назначение |
 | --- | --- | --- | --- |
-| `project_name` | string | да | Имя мода. Используется как: имя папки внутри `/app`, имя итогового архива (`<project_name>.zip`), `src_path`/`new_virtual_root` для ESTool. |
-| `upload_to_mega` | bool | нет (default `false`) | Запускать ли job загрузки на MEGA. |
+| `project_name` | string | да | Имя папки мода и ZIP. |
+| `upload_to_mega` | bool | нет (default `false`) | Загрузить ZIP на MEGA. |
+| `upload_to_gdrive` | bool | нет (default `false`) | Загрузить ZIP на Google Drive. |
+| `install_autoinit` | bool | нет (default `false`) | `false` определяет зависимость по коду мода или файлу `.autoinit-version`. `true` включает autoinit в любом случае. Встроенная версия имеет приоритет. |
 | `image_owner` | string | нет (default `somepoi`) | Владелец GHCR-неймспейса. Поменяйте, если форкнули es_mod_workflow и публикуете образы под своим аккаунтом. |
-| `image_tag` | string | нет (default `latest`) | Тег образа converter/megacmd. |
+| `image_tag` | string | нет (default `latest`) | Тег образов. Нужен конвертер с изоляцией autoinit. |
 | `artifact_retention_days` | number | нет (default `7`) | Сколько дней хранить артефакт с архивом. |
 
 4. Доступ к образам GHCR
@@ -277,16 +384,27 @@ jobs:
 * в репозитории es_mod_workflow в настройках пакета добавить нужному репо мода доступ на чтение.
 
 ### Локальный запуск конвертации
-В корне мода:
+
+Для первого запуска после обновления дождитесь сборки образов в GHCR и обновите их через `docker compose pull`. Либо соберите локально из корня этого репозитория командой `docker compose -f docker-compose.build.yml build`.
+
+Из папки **мода** выполните одну из команд ниже. Параметр `--project-directory` задаёт каталог мода для относительных путей Compose.
+
 ```bash
-PROJECT_NAME=mymod docker-compose -f path/to/es_mod_workflow/docker-compose.yml up converter
+export PROJECT_NAME=mymod
+export COMPOSE_FILE=/path/to/es_mod_workflow/docker-compose.yml
+docker compose --project-directory . up converter
+docker compose --project-directory . --profile archive up
+docker compose --project-directory . --profile upload-mega --profile upload-gdrive up
 ```
-Результат окажется в `./output/mymod/`. Чтобы дополнительно создать архив локально — добавить `--profile archive`.
+
+Конвертер заменяет `output/mymod/` свежей копией. Профиль `archive` и оба профиля загрузки используют один архив `output/mymod.zip`. Для MEGA задайте `MEGA_USERNAME`, `MEGA_PASSWORD` и при необходимости `MEGA_FOLDER`. Для Google Drive задайте `GDRIVE_FOLDER_ID` и `GDRIVE_SERVICE_ACCOUNT_FILE` с абсолютным путём к ключу **вне каталога мода**, например `/secure/drive.json`. Для одной конвертации или упаковки эти переменные не нужны.
+
+Если раньше использовали `./sa.json`, перенесите файл за пределы проекта и проверьте состав старых архивов перед распространением.
 
 ### Шаблон конфига ESTool
-Конкретные параметры конвертации (`rescale_coordinates`, `resize_images`, `exclude_patterns` и т.д.) задаются в [ESTool/config.template.py](ESTool/config.template.py). При запуске контейнера entrypoint подставляет в шаблон `${PROJECT_NAME}` / `${PROJECT_ANDROID}` и кладёт результат как `config.py`. Если для конкретного мода нужны нестандартные правила — стоит править именно шаблон в этом репозитории (он применится ко всем модам) или передавать готовый `config.py` через bind-mount.
+
+Настройки конвертации заданы в [ESTool/config.template.py](ESTool/config.template.py). Конвертер подставляет имя проекта и имя временной папки Android. Для индивидуальных настроек можно примонтировать готовый `config.py` в `/app/ESTool/config.py:ro`. Сохраните пути к исходной и итоговой папкам из шаблона.
 
 # Важные особенности
 1. Описание предмета, который будет загружен, берется из файла README.md в корне репозитория и конвертируется в Steam-формат с использованием библиотеки [`md2steam`](https://pypi.org/project/md2steam/1.0.1/)
 2. Если workflow *deploy_to_steam* используется отдельно от *lint_es_mod*, то важно в `deploy.yml` указать значение переменной `check_lint_status` равной `false`
-3. `build_mobile.yml` ничего не знает о Ren'Py SDK и архиве с игрой — он работает только с папкой мода. ESTool сам делает все нужные преобразования.

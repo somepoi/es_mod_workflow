@@ -1,0 +1,46 @@
+name: Prepare Ren'Py
+description: Подготовка БЛ для Ren'Py
+inputs:
+  sdk_version:
+    description: Версия Ren'Py SDK
+    required: true
+  google_drive_id:
+    description: ID ZIP с игрой на Google Drive
+    required: true
+  es_ver:
+    description: Меняйте при обновлении ZIP по тому же ID
+    required: true
+  project_name:
+    description: Имя папки мода внутри game
+    default: ""
+  warmup_only:
+    description: Скачать архивы без распаковки
+    default: "false"
+outputs:
+  launcher:
+    description: Путь к renpy.sh
+    value: ${{ steps.setup.outputs.launcher }}
+  game:
+    description: Корневая папка Бесконечного лета
+    value: ${{ steps.setup.outputs.game }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v5.0.5
+      with:
+        path: ${{ runner.temp }}/renpy-sdk.tar.bz2
+        key: ${{ runner.os }}-renpy-archive-${{ inputs.sdk_version }}
+
+    - uses: actions/cache@v5.0.5
+      with:
+        path: ${{ runner.temp }}/everlasting-summer.zip
+        key: ${{ runner.os }}-es-archive-${{ inputs.es_ver }}-${{ inputs.google_drive_id }}
+
+    - id: setup
+      shell: bash
+      env:
+        SDK_VERSION: ${{ inputs.sdk_version }}
+        GDRIVE_ID: ${{ inputs.google_drive_id }}
+        PROJECT_NAME: ${{ inputs.project_name }}
+        WARMUP_ONLY: ${{ inputs.warmup_only }}
+      run: bash "$GITHUB_ACTION_PATH/prepare.sh"

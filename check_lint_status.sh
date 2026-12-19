@@ -1,42 +1,53 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
-  echo "Usage: $0 <workflow_file> <branch> <job_name>"
+if (( $# < 3 || $# > 4 )); then
+  echo "Usage: $0 <workflow_file> <branch> <job_name> [commit_sha]" >&2
   exit 1
 fi
 
-WORKFLOW_FILE=$1
-BRANCH=$2
-JOB_NAME=$3
+workflow=$(jq -rn --arg name "$1" '$name | @uri')
+branch=$2
+job=$3
+revision=${4:-}
+actions="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:?}/actions"
 
-REPO=${GITHUB_REPOSITORY}
-GITHUB_TOKEN=${GITHUB_TOKEN}
+request() {
+  curl -fsSL --get --retry 2 --max-time 30 -H "Authorization: Bearer ${GITHUB_TOKEN:?}" "$@"
+}
 
-echo "Проверяем статус job '${JOB_NAME}' в workflow '${WORKFLOW_FILE}' для ветки '${BRANCH}' в репозитории '${REPO}'..."
-
-workflow_run_response=$(curl -s -H "Authorization: token ${GITHUB_TOKEN}" \
-  "https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW_FILE}/runs?branch=${BRANCH}&per_page=1")
-run_id=$(echo "$workflow_run_response" | jq -r '.workflow_runs[0].id')
-
-if [ -z "$run_id" ] || [ "$run_id" == "null" ]; then
-  echo "Не найден последний запуск workflow '${WORKFLOW_FILE}' для ветки '${BRANCH}'"
+filters=(--data-urlencode "branch=$branch" --data "per_page=1")
+if [[ -n "$revision" ]]; then
+  filters+=(--data-urlencode "head_sha=$revision")
+fi
+run=$(request "$actions/workflows/$workflow/runs" "${filters[@]}" | jq -c '.workflow_runs[0]')
+if ! run_id=$(jq -er --arg sha "$revision" '
+    select(. != null and ($sha == "" or .head_sha == $sha)) | .id | numbers
+  ' <<< "$run"); then
+  echo "Нет запуска $1 для ветки $branch (коммит ${revision:-последний})" >&2
   exit 1
 fi
 
-echo "ID последнего запуска workflow: $run_id"
+# В переиспользуемом workflow имя может быть «lint / basic-lint».
+page=1
+matches=()
+while true; do
+  jobs=$(request "$actions/runs/$run_id/jobs" --data "per_page=100" --data "page=$page")
+  total=$(jq -er '.total_count | numbers' <<< "$jobs")
+  results=$(jq -r --arg job "$job" '
+    .jobs[] | select((.name | split(" / ") | last) == $job) |
+    if .status == "completed" then (.conclusion // "unknown") else "pending" end
+  ' <<< "$jobs")
+  if [[ -n "$results" ]]; then
+    while IFS= read -r result; do matches+=("$result"); done <<< "$results"
+  fi
+  if (( page * 100 >= total )); then break; fi
+  ((page += 1))
+done
 
-jobs_response=$(curl -s -H "Authorization: token ${GITHUB_TOKEN}" \
-  "https://api.github.com/repos/${REPO}/actions/runs/${run_id}/jobs")
-
-job_conclusion=$(echo "$jobs_response" | jq -r --arg JOB_NAME "$JOB_NAME" '.jobs[] | select(.name | contains($JOB_NAME)) | .conclusion')
-
-if [ -z "$job_conclusion" ] || [ "$job_conclusion" == "null" ]; then
-  echo "Job с именем '${JOB_NAME}' не найден в запуске ${run_id}"
+if (( ${#matches[@]} != 1 )); then
+  echo "В запуске $run_id ожидалась одна задача $job, найдено: ${#matches[@]}" >&2
   exit 1
 fi
-
-echo "Результат job '${JOB_NAME}': $job_conclusion"
-if [ "$job_conclusion" != "success" ]; then
-  echo "Job '${JOB_NAME}' не завершился успешно. Деплой прерван."
-  exit 1
-fi
+echo "Запуск $run_id, $job: ${matches[0]}"
+[[ "${matches[0]}" == success ]]
