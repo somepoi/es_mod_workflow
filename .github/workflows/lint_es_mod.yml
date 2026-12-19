@@ -121,8 +121,21 @@ jobs:
           GAME: ${{ steps.renpy.outputs.game }}
         run: '"$RENPY" "$GAME" lint "$GITHUB_WORKSPACE/lint_report.txt"'
 
+      - name: Upload Lint Report
+        if: ${{ !cancelled() && hashFiles('lint_report.txt') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: renpy-lint-${{ job.check_run_id }}
+          path: lint_report.txt
+          retention-days: 7
+
       - name: Display Lint Report
+        if: ${{ !cancelled() && hashFiles('lint_report.txt') != '' }}
         run: |
+          if [[ $(wc -c < lint_report.txt) -gt 900000 ]]; then
+            echo 'Полный отчёт Ren’Py доступен в артефакте renpy-lint.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           {
             echo '```'
             cat lint_report.txt

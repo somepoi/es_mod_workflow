@@ -54,7 +54,7 @@ Basic Lint и сборка пакета Steam скачивают [ZIP с «Бе�
     ![image](https://github.com/user-attachments/assets/9270b1d7-48f7-4af9-a444-68970aee937b)
 
     * Code Lint: проверяет код из папки `folder`
-    * Basic Lint: встроенный линтер из Ren'Py SDK для проверки проблем с кодом
+    * Basic Lint: встроенный линтер Ren’Py. Полный отчёт сохраняется в артефакт `renpy-lint-*`. Короткий отчёт также виден в сводке задачи.
 
     ![image](https://github.com/user-attachments/assets/cec5be52-1a64-47dc-9a12-c539d0397550)
 

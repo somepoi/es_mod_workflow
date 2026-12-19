@@ -11,7 +11,7 @@
     "comments_style": "none",
     "resize_images": True,
 
-    "old_virtual_root": "",
+    "old_virtual_root": "${PROJECT_NAME}",
     "new_virtual_root": "${PROJECT_NAME}",
     "exclude_patterns": [
         "**.rpyc",
@@ -19,9 +19,9 @@
         "**/.DS_Store",
         "**._rpy",
     ],
-    # ESTool переписывает пути в скриптах только для файлов, попавших под правило.
+    # Префикс указан в virtual_root. Правило работает с путём внутри папки мода.
     "path_rewrite_rules": [
-        ("/${PROJECT_NAME}/", "**", "/${PROJECT_NAME}/"),
+        ("", "**", ""),
     ],
     "extra_files": [
         ("ESTool/sprites_lol.rpy", "/"),
