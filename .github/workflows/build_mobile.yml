@@ -40,7 +40,7 @@ on:
       MEGA_FOLDER:
         required: false
       GDRIVE_SERVICE_ACCOUNT_JSON:
-        description: "JSON ключа сервисного аккаунта в base64"
+        description: "JSON ключа сервисного аккаунта"
         required: false
       GDRIVE_FOLDER_ID:
         required: false
@@ -151,7 +151,8 @@ jobs:
           umask 077
           RCLONE_CFG_DIR="${RUNNER_TEMP}/rclone"
           mkdir -p "${RCLONE_CFG_DIR}"
-          echo "${GDRIVE_SERVICE_ACCOUNT_JSON}" | base64 --decode > "${RCLONE_CFG_DIR}/sa.json"
+          printf '%s' "$GDRIVE_SERVICE_ACCOUNT_JSON" > "${RCLONE_CFG_DIR}/sa.json"
+          python3 -m json.tool "${RCLONE_CFG_DIR}/sa.json" > /dev/null
           cat > "${RCLONE_CFG_DIR}/rclone.conf" <<EOF
           [gdrive]
           type = drive

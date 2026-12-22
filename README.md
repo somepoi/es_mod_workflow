@@ -329,7 +329,7 @@ Workflow *build_docker_images.yml* автоматически собирает �
 * `MEGA_PASSWORD`: пароль
 * `MEGA_FOLDER`: путь к папке на MEGA, в которую загружать архив (например `/mods/pioneriada`)
 
-Для загрузки на Google Drive добавьте `GDRIVE_SERVICE_ACCOUNT_JSON` (JSON ключа сервисного аккаунта, закодированный в base64) и `GDRIVE_FOLDER_ID` (ID папки с правами записи). Сам файл ключа храните вне каталога мода.
+Для загрузки на Google Drive добавьте `GDRIVE_SERVICE_ACCOUNT_JSON` (полное содержимое JSON-ключа сервисного аккаунта) и `GDRIVE_FOLDER_ID` (ID папки с правами записи). Вставьте JSON как есть, без base64. Предоставьте сервисному аккаунту доступ на запись к папке Drive. Храните ключ только в GitHub Actions Secrets, не добавляйте его в репозиторий.
 
 2. Создание файла вызова workflow
 
@@ -364,6 +364,10 @@ jobs:
       GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
       GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
 ```
+
+Секрет `GDRIVE_SERVICE_ACCOUNT_JSON` должен содержать обычный JSON целиком, включая фигурные скобки и переносы строк. Workflow проверяет JSON и временно сохраняет его в каталоге runner с ограниченными правами доступа. Base64-кодировать ключ не нужно.
+
+Для более защищённого подключения Google Cloud поддерживает Workload Identity Federation (OIDC): GitHub Actions получает краткоживущие учётные данные, поэтому постоянный JSON-ключ не хранится в GitHub Secrets. Это требует отдельной настройки Workload Identity Pool/Provider и IAM в Google Cloud, а также настройки reusable workflow на получение OIDC-токена. Текущий workflow пока принимает сервисный аккаунт JSON и OIDC не настраивает.
 
 3. Параметры workflow
 
